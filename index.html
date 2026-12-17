@@ -1822,6 +1822,18 @@ function parseFile(file){
       var wb = XLSX.read(new Uint8Array(buf), {type:"array", cellDates:true});
       var sheets = wb.SheetNames.map(function(sn){
         var ws = wb.Sheets[sn];
+        /* Algumas planilhas vêm com a área usada gigante (ex.: até a linha
+           1.048.576) mesmo com poucos dados — ler tudo trava o navegador.
+           Limita a leitura a 3.000 linhas x 40 colunas, que sobra para
+           protocolos, MB52, ENVIO e consumo. */
+        try{
+          if(ws["!ref"]){
+            var range = XLSX.utils.decode_range(ws["!ref"]);
+            range.e.r = Math.min(range.e.r, range.s.r + 2999);
+            range.e.c = Math.min(range.e.c, range.s.c + 39);
+            ws["!ref"] = XLSX.utils.encode_range(range);
+          }
+        }catch(e){}
         var rows = XLSX.utils.sheet_to_json(ws,{header:1, defval:"", raw:true});
         return { name:sn, rows:rows };
       }).filter(function(sh){ return sh.rows.length>0; });
