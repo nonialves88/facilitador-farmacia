@@ -775,9 +775,9 @@
   <div id="panel-reposicao" role="tabpanel" aria-labelledby="tab-reposicao" hidden>
   <!-- PASSO 1 -->
   <section class="step" aria-labelledby="passo1">
-    <div class="step-head"><span class="step-num" aria-hidden="true">1</span><h2 id="passo1">Envie os 3 arquivos</h2></div>
+    <div class="step-head"><span class="step-num" aria-hidden="true">1</span><h2 id="passo1">Envie os arquivos</h2></div>
     <p class="step-sub">Arraste cada arquivo para o seu quadro ou clique no quadro para procurar no computador.
-    Aceita Excel (.xlsx, .xls) e CSV. Se arrastar os três de uma vez, a ferramenta tenta reconhecer cada um pelo nome.</p>
+    Aceita Excel (.xlsx, .xls), CSV e ZIP. <strong>Para montar o pedido ao CD, bastam o 1 (MB52) e o 2 (consumo total)</strong> — o 3 é opcional, só para conferir um pedido já montado.</p>
 
     <div class="uploads">
       <button type="button" class="drop" id="drop-mb52" data-slot="mb52">
@@ -788,14 +788,14 @@
       </button>
       <button type="button" class="drop" id="drop-consumo" data-slot="consumo">
         <span class="slot-tag">Arquivo 2 · Consumo</span>
-        <h3>Consumo de 15 dias</h3>
-        <p>Relatório de consumo (ex.: R393EA). Se tiver a aba <strong>Totais</strong>, ela é escolhida sozinha.</p>
+        <h3>Consumo total</h3>
+        <p>Consumo total dos protocolos (mensal, gerado em Docs &amp; PDF) ou relatório de consumo de 15 dias (ex.: R393EA, aba <strong>Totais</strong>).</p>
         <span class="hint" data-role="status">Clique ou arraste o arquivo aqui</span>
       </button>
       <button type="button" class="drop" id="drop-pedido" data-slot="pedido">
-        <span class="slot-tag">Arquivo 3 · Pedido</span>
+        <span class="slot-tag">Arquivo 3 · Pedido (opcional)</span>
         <h3>Pedido de reposição</h3>
-        <p>A reposição que já foi montada, com a <strong>quantidade solicitada</strong> de cada item (coluna Qtd. solicitada).</p>
+        <p><strong>Opcional.</strong> Só se já tiver um pedido montado para conferir. Sem ele, a ferramenta calcula o que pedir ao CD: consumo total − estoque.</p>
         <span class="hint" data-role="status">Clique ou arraste o arquivo aqui</span>
       </button>
     </div>
@@ -806,7 +806,7 @@
       <span class="sample-note">Sem arquivos reais em mãos? Veja como funciona com dados fictícios, gerados na hora.</span>
     </div>
     <div class="banner" id="sample-banner" role="status">
-      <strong>Você está vendo dados de exemplo (fictícios).</strong> Para analisar de verdade, envie os 3 arquivos no passo 1.
+      <strong>Você está vendo dados de exemplo (fictícios).</strong> Para analisar de verdade, envie os arquivos no passo 1 (MB52 + consumo já bastam).
     </div>
     <div class="msg" id="global-msg" role="alert"></div>
   </section>
@@ -824,12 +824,12 @@
   <!-- PASSO 3 -->
   <section class="step" aria-labelledby="passo3">
     <div class="step-head"><span class="step-num" aria-hidden="true">3</span><h2 id="passo3">Analise e baixe o resultado</h2></div>
-    <p class="step-sub">Com os 3 arquivos conferidos, clique em analisar. O resultado aparece logo abaixo,
+    <p class="step-sub">Com MB52 e consumo conferidos (pedido é opcional), clique em analisar. O resultado aparece logo abaixo,
     com opção de baixar tudo em Excel (Resumo, Itens Faltantes e Auditoria Completa).</p>
     <div class="analyze-box">
       <button type="button" class="btn btn-primary" id="btn-analyze" disabled>Analisar reposição</button>
       <button type="button" class="btn btn-ghost" id="btn-clear">Limpar e começar de novo</button>
-      <span class="analyze-status" id="analyze-status" aria-live="polite">Faltam os 3 arquivos.</span>
+      <span class="analyze-status" id="analyze-status" aria-live="polite">Faltam MB52 e consumo.</span>
     </div>
   </section>
 
@@ -1555,7 +1555,7 @@
 /* ================= Configuração dos arquivos ================= */
 var SLOTS = {
   mb52:   { titulo:"MB52 (estoque)",        qtyField:"estoque", qtyLabel:"Estoque livre / utilização livre" },
-  consumo:{ titulo:"Consumo de 15 dias",    qtyField:"consumo", qtyLabel:"Consumo / Totais Qt" },
+  consumo:{ titulo:"Consumo total",    qtyField:"consumo", qtyLabel:"Consumo total / Totais Qt" },
   pedido: { titulo:"Pedido de reposição",   qtyField:"pedido",  qtyLabel:"Quantidade solicitada (Qtd. solicitada)" }
 };
 var SLOT_KEYS = ["mb52","consumo","pedido"];
@@ -1579,7 +1579,7 @@ var SYNONYMS = {
   ],
   consumo: [
     ["totais qt",100],["total qt",95],["consumo 15 dias",100],["consumo",90],
-    ["quantidade consumida",90],["qtd consumida",90],["qt consumida",90],
+    ["quantidade total solicitada",100],["quantidade consumida",90],["qtd consumida",90],["qt consumida",90],
     ["saidas",70],["totais",65],["total",55],["quantidade",40],["qtd",40]
   ],
   pedido: [
@@ -2129,7 +2129,10 @@ function mappingProblems(){
   var problems = [];
   SLOT_KEYS.forEach(function(slotKey){
     var ds = state[slotKey];
-    if(!ds){ problems.push("falta o arquivo: "+SLOTS[slotKey].titulo); return; }
+    if(!ds){
+      if(slotKey!=="pedido") problems.push("falta o arquivo: "+SLOTS[slotKey].titulo);
+      return;
+    }
     var qtyField = SLOTS[slotKey].qtyField;
     if(ds.mapping.codigo===-1) problems.push("escolha a coluna de código no arquivo "+SLOTS[slotKey].titulo);
     if(ds.mapping[qtyField]===-1) problems.push("escolha a coluna \""+SLOTS[slotKey].qtyLabel+"\" no arquivo "+SLOTS[slotKey].titulo);
@@ -2142,7 +2145,9 @@ function updateAnalyzeState(){
   var problems = mappingProblems();
   var btn = $("btn-analyze"), status = $("analyze-status");
   btn.disabled = problems.length>0;
-  if(!problems.length) status.textContent = "Tudo pronto. Clique em analisar.";
+  if(!problems.length) status.textContent = state.pedido
+    ? "Tudo pronto. Clique em analisar."
+    : "Tudo pronto (sem pedido: vou calcular o que pedir ao CD). Clique em analisar.";
   else status.textContent = "Para analisar: " + problems.join("; ") + ".";
 }
 
@@ -2170,7 +2175,8 @@ function analyze(){
   var avisos = [];
   var mb52Rows = extractRows("mb52", avisos);
   var consumoRows = extractRows("consumo", avisos);
-  var pedidoRows = extractRows("pedido", avisos);
+  var semPedido = !state.pedido;
+  var pedidoRows = semPedido ? [] : extractRows("pedido", avisos);
 
   /* Estoque: soma duplicados, só utilização livre */
   var estoque = {}, descByKey = {}, codeByKey = {};
@@ -2218,6 +2224,7 @@ function analyze(){
     var falta = Math.max(necessidade - qtd, 0);
     var status;
     if(necessidade<=EPS) status = "OK";
+    else if(semPedido) status = "SEM SALDO — PEDIR AO CD";
     else if(!noPedido) status = "NÃO INCLUÍDO";
     else if(est + qtd < cons - EPS) status = "QUANTIDADE INSUFICIENTE";
     else status = "OK";
@@ -2247,7 +2254,7 @@ function analyze(){
 
   var faltantes = rows.filter(function(r){ return r.falta>EPS; })
     .sort(function(a,b){ return b.falta-a.falta; });
-  var naoIncluidos = rows.filter(function(r){ return r.status==="NÃO INCLUÍDO"; })
+  var naoIncluidos = rows.filter(function(r){ return r.status==="NÃO INCLUÍDO" || r.status==="SEM SALDO — PEDIR AO CD"; })
     .sort(function(a,b){ return b.falta-a.falta; });
   var insuficientes = rows.filter(function(r){ return r.status==="QUANTIDADE INSUFICIENTE"; })
     .sort(function(a,b){ return b.falta-a.falta; });
@@ -2265,6 +2272,7 @@ function analyze(){
     avisos:avisos,
     total:rows.length,
     totalFaltaUnidades: faltantes.reduce(function(s,r){ return s+r.falta; },0),
+    semPedido: semPedido,
     data: new Date()
   };
 }
@@ -2273,6 +2281,7 @@ function analyze(){
 function statusPill(status){
   if(status==="OK") return '<span class="pill ok">OK</span>';
   if(status==="NÃO INCLUÍDO") return '<span class="pill nao">NÃO INCLUÍDO</span>';
+  if(status==="SEM SALDO — PEDIR AO CD") return '<span class="pill nao">SEM SALDO — PEDIR AO CD</span>';
   return '<span class="pill ins">QUANTIDADE INSUFICIENTE</span>';
 }
 function renderResults(res){
@@ -2286,12 +2295,14 @@ function renderResults(res){
   var dataStr = res.data.toLocaleDateString("pt-BR") + " às " +
     res.data.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   $("results-sub").textContent = (isSample ? "Análise dos dados de exemplo (fictícios), feita em " : "Análise feita em ")
-    + dataStr + ". Itens analisados = itens com consumo positivo nos 15 dias.";
+    + dataStr + (res.semPedido
+      ? ". Sem pedido montado: “falta acrescentar” = o que pedir ao CD (consumo total − estoque)."
+      : ". Itens analisados = itens com consumo positivo.");
 
   var inds = [
     { num:res.total, lbl:"Itens analisados", sub:"com consumo nos 15 dias", cls:"" },
     { num:res.faltantes.length, lbl:"Itens faltantes", sub:fmt(res.totalFaltaUnidades)+" unidades a acrescentar", cls:"danger" },
-    { num:res.naoIncluidos.length, lbl:"Não incluídos", sub:"têm necessidade e ficaram fora do pedido", cls:"danger" },
+    { num:res.naoIncluidos.length, lbl:res.semPedido?"Sem saldo":"Não incluídos", sub:res.semPedido?"estoque não cobre o consumo total":"têm necessidade e ficaram fora do pedido", cls:"danger" },
     { num:res.insuficientes.length, lbl:"Insuficientes", sub:"estão no pedido, mas não cobrem o consumo", cls:"warn" },
     { num:res.acima.length, lbl:"Acima da necessidade", sub:"pedido maior que a necessidade", cls:"warn" }
   ];
@@ -2323,7 +2334,7 @@ function filteredRows(){
   var f = tableState.filter, q = normHeader(tableState.search);
   return lastResult.rows.filter(function(r){
     if(f==="faltantes" && !(r.falta>1e-9)) return false;
-    if(f==="nao" && r.status!=="NÃO INCLUÍDO") return false;
+    if(f==="nao" && r.status!=="NÃO INCLUÍDO" && r.status!=="SEM SALDO — PEDIR AO CD") return false;
     if(f==="ins" && r.status!=="QUANTIDADE INSUFICIENTE") return false;
     if(f==="acima" && !r.acima) return false;
     if(f==="ok" && r.status!=="OK") return false;
@@ -2400,7 +2411,7 @@ function renderAudit(res){
     return itemLine(r, "pedido "+fmt(r.qtdPedido)+" sem consumo nos 15 dias");
   }));
   $("audit-area").innerHTML =
-      auditBlock("Fora do pedido (não incluídos)", fora, "Nenhum item com necessidade ficou fora do pedido.", true)
+      auditBlock(res.semPedido ? "Sem saldo — pedir ao CD" : "Fora do pedido (não incluídos)", fora, res.semPedido ? "O estoque cobre o consumo total de todos os itens." : "Nenhum item com necessidade ficou fora do pedido.", true)
     + auditBlock("Abaixo da necessidade (insuficientes)", abaixo, "Nenhum item do pedido ficou abaixo da necessidade.", true)
     + auditBlock("Acima da necessidade", acima, "Nenhum item foi pedido acima da necessidade.", false)
     + auditBlock("Inconsistências e avisos", res.avisos.map(esc),
