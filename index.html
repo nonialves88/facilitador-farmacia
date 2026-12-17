@@ -3779,7 +3779,7 @@ function setConvertFile(file){
       cShowMsg("Achei " + inner.length + " arquivos dentro do ZIP. Dá para converter o ZIP todo de uma vez (recomendado) ou tocar num arquivo só. Depois é só tocar em “Converter agora”.", "info");
       cState.option = "zip-consumo";
       $("c-options").innerHTML = '<div class="convert-options">'
-        + '<button type="button" class="convert-opt" data-zip-batch="zip-consumo" aria-pressed="true"><span class="opt-title">⭐ Gerar planilha de consumo total dos protocolos <span class="opt-badge">recomendado</span></span><span class="opt-desc">Lê todos os protocolos do ZIP aqui no navegador e gera uma planilha só com o total por código/item — sem nome nem identificação de paciente.</span></button>'
+        + '<button type="button" class="convert-opt" data-zip-batch="zip-consumo" aria-pressed="true"><span class="opt-title">⭐ Gerar planilha de consumo total MENSAL dos protocolos <span class="opt-badge">recomendado</span></span><span class="opt-desc">Lê todos os protocolos do ZIP aqui no navegador e gera uma planilha só com o total MENSAL por código/item — sem nome nem identificação de paciente. Atenção: é consumo mensal, não de 15 dias.</span></button>'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf" aria-pressed="false"><span class="opt-title">⭐ Converter o ZIP todo para PDF <span class="opt-badge">tudo de uma vez</span></span><span class="opt-desc">Cada arquivo vira PDF (quem já é PDF continua PDF) e você baixa um ZIP novo com todos os PDFs dentro.</span></button>'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf-unico" aria-pressed="false"><span class="opt-title">Juntar o ZIP todo num PDF único</span><span class="opt-desc">Todos os arquivos viram um PDF só, um atrás do outro — bom para conferir protocolos e montar planilha de consumo.</span></button>'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-word" aria-pressed="false"><span class="opt-title">Converter o ZIP todo para Word</span><span class="opt-desc">Cada arquivo vira um documento .docx editável e você baixa um ZIP novo com todos dentro.</span></button>'
@@ -4208,8 +4208,8 @@ function generateConsumoTotal(files, baseLabel){
     if(!rows.length)
       throw new Error("Não reconheci itens de protocolo nestas planilhas (procurei a coluna QUANTIDADE SOLICITADA). Confira se são prescrições de materiais/medicamentos.");
     return ensureLib().then(function(XLSX){
-      var aoa = [["CONSUMO TOTAL — protocolos (agregado, sem identificação de paciente)"],
-        ["Gerado a partir de "+planilhas.length+" protocolo(s). Quantidade = QUANTIDADE SOLICITADA, somada por código do item + frequência. Aba mais recente de cada arquivo. Conferir antes de usar."],
+      var aoa = [["CONSUMO TOTAL MENSAL — protocolos (agregado, sem identificação de paciente)"],
+        ["Gerado a partir de "+planilhas.length+" protocolo(s). Quantidade = QUANTIDADE SOLICITADA (mensal), somada por código do item + frequência. NÃO usar direto como consumo de 15 dias na Reposição. Aba mais recente de cada arquivo. Conferir antes de usar."],
         [],
         ["Código","Item (material/medicamento)","Apresentação","Frequência de entrega","Quantidade total solicitada","Nº de protocolos com o item"]]
         .concat(rows.map(function(r){ return [r.code,r.item,r.apres,r.freq,r.qty,r.protocolos]; }));
@@ -4228,7 +4228,7 @@ function generateConsumoTotal(files, baseLabel){
       var arr = XLSX.write(wb,{bookType:"xlsx",type:"array"});
       var totalQty = rows.reduce(function(s,r){ return s+r.qty; },0);
       return { blob:new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),
-        name:"consumo-total-protocolos.xlsx",
+        name:"consumo-total-mensal-protocolos.xlsx",
         note:rows.length+" itens distintos, "+totalQty+" unidades somadas de "+planilhas.length+" protocolo(s) — só o total agregado, sem identificação de paciente.",
         previewHtml:tablePreviewHtml([["Código","Item","Frequência","Qtd. total","Protocolos"]]
           .concat(rows.slice(0,30).map(function(r){ return [r.code,r.item,r.freq,r.qty,r.protocolos]; }))) };
