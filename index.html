@@ -3693,6 +3693,8 @@ var CONVERT_OPTIONS = {
       desc:"Gera um PDF da primeira aba (ou da aba com mais linhas), pronto para leitura." },
     { id:"sheet-word", title:"Planilha → Word", badge:"",
       desc:"A tabela entra num documento .docx, para juntar com um texto ou relatório." },
+    { id:"sheet-consumo", title:"Protocolo → Consumo total", badge:"protocolos",
+      desc:"Se esta planilha for uma prescrição/protocolo, gera a planilha de consumo agregado (código, item, quantidade total), sem identificação de paciente." },
     { id:"sheet-csv", title:"Planilha → CSV", badge:"",
       desc:"Arquivo .csv que abre no Excel e em outros sistemas (separador ponto e vírgula)." }
   ],
@@ -3773,11 +3775,12 @@ function setConvertFile(file){
         return;
       }
       cState.zipInner = inner;
-      cState.option = "zip-pdf";
       $("c-btn-convert").disabled = false;
       cShowMsg("Achei " + inner.length + " arquivos dentro do ZIP. Dá para converter o ZIP todo de uma vez (recomendado) ou tocar num arquivo só. Depois é só tocar em “Converter agora”.", "info");
+      cState.option = "zip-consumo";
       $("c-options").innerHTML = '<div class="convert-options">'
-        + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf" aria-pressed="true"><span class="opt-title">⭐ Converter o ZIP todo para PDF <span class="opt-badge">tudo de uma vez</span></span><span class="opt-desc">Cada arquivo vira PDF (quem já é PDF continua PDF) e você baixa um ZIP novo com todos os PDFs dentro.</span></button>'
+        + '<button type="button" class="convert-opt" data-zip-batch="zip-consumo" aria-pressed="true"><span class="opt-title">⭐ Gerar planilha de consumo total dos protocolos <span class="opt-badge">recomendado</span></span><span class="opt-desc">Lê todos os protocolos do ZIP aqui no navegador e gera uma planilha só com o total por código/item — sem nome nem identificação de paciente.</span></button>'
+        + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf" aria-pressed="false"><span class="opt-title">⭐ Converter o ZIP todo para PDF <span class="opt-badge">tudo de uma vez</span></span><span class="opt-desc">Cada arquivo vira PDF (quem já é PDF continua PDF) e você baixa um ZIP novo com todos os PDFs dentro.</span></button>'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf-unico" aria-pressed="false"><span class="opt-title">Juntar o ZIP todo num PDF único</span><span class="opt-desc">Todos os arquivos viram um PDF só, um atrás do outro — bom para conferir protocolos e montar planilha de consumo.</span></button>'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-word" aria-pressed="false"><span class="opt-title">Converter o ZIP todo para Word</span><span class="opt-desc">Cada arquivo vira um documento .docx editável e você baixa um ZIP novo com todos dentro.</span></button>'
         + '</div><p class="panel-sub" style="margin:14px 0 8px">Ou, se quiser um arquivo só, toque nele:</p><div class="convert-options">' + inner.map(function(f, i){
@@ -4099,6 +4102,139 @@ function convertZipToSinglePdf(zipFile, inner){
     });
   });
 }
+/* ---------- Consumo total a partir de protocolos ----------
+   Lê prescrições (uma por arquivo/aba), usa só a aba mais recente de
+   cada arquivo e agrega QUANTIDADE SOLICITADA por código do item.
+   Nenhum identificador de paciente entra no resultado. */
+function protocolSheetDate(rows){
+  var best = null;
+  for(var r=0;r<Math.min(rows.length,12);r++){
+    (rows[r]||[]).forEach(function(v){
+      var d = null;
+      if(v instanceof Date && !isNaN(v)) d = v;
+      else {
+        var m = String(v==null?"":v).match(/(\d{2})\/(\d{2})\/(\d{4})/);
+        if(m) d = new Date(Number(m[3]), Number(m[2])-1, Number(m[1]));
+      }
+      if(d && (!best || d > best)) best = d;
+    });
+  }
+  return best;
+}
+function extractProtocolItems(rows){
+  var items = [], header = null;
+  for(var i=0;i<Math.min(rows.length,160);i++){
+    var row = rows[i]||[];
+    var cells = row.map(function(c){ return normHeader(c); });
+    var qcol = cells.indexOf("quantidade solicitada");
+    if(qcol > -1){
+      header = { row:i, qcol:qcol,
+        acol:cells.indexOf("apresentacao"),
+        fcol:cells.findIndex(function(c){ return c.indexOf("frequencia")===0; }) };
+      continue;
+    }
+    if(!header || i<=header.row) continue;
+    var qty = row[header.qcol];
+    var freqRaw = header.fcol>-1 ? row[header.fcol] : "";
+    if(typeof qty==="string" && ["mensal","quinzenal","semanal","diario","diaria"].indexOf(normHeader(qty))>-1){
+      freqRaw = qty;
+      qty = header.acol>0 ? row[header.acol-1] : null;
+    }
+    if((qty==null || qty==="") && header.acol>0) qty = row[header.acol-1];
+    if(typeof qty==="string" && /^\s*\d+(?:[.,]\d+)?\s*$/.test(qty)) qty = Number(qty.replace(",","."));
+    if((typeof qty!=="number" || !(qty>0)) && typeof freqRaw==="string" && /^\s*\d+(?:[.,]\d+)?\s*$/.test(freqRaw)){
+      qty = Number(freqRaw.replace(",",".")); freqRaw = "";
+    }
+    if(typeof qty!=="number" || !(qty>0)) continue;
+    var limit = header.acol>-1 ? header.acol : header.qcol;
+    var texts = row.slice(0,limit).filter(function(c){
+      return typeof c==="string" && c.trim().length>=3
+        && ["medicamento","medicamentos","materiais","material"].indexOf(normHeader(c))===-1;
+    }).map(function(c){ return c.trim(); });
+    if(!texts.length) continue;
+    var item = texts.reduce(function(a,b){ return b.length>a.length?b:a; });
+    if(/^(prescricao|nome completo|carteira|endereco)/.test(normHeader(item))) continue;
+    var code = "";
+    for(var k=0;k<limit;k++){
+      if(row[k]!=null && /^\s*\d{4,}\s*$/.test(String(row[k]))){
+        code = String(row[k]).trim().replace(/^0+/,""); break;
+      }
+    }
+    items.push({ item:item, code:code,
+      apres: header.acol>-1 && row[header.acol] ? String(row[header.acol]).trim() : "",
+      freq: freqRaw ? String(freqRaw).trim() : "", qty:qty });
+  }
+  return items;
+}
+function generateConsumoTotal(files, baseLabel){
+  var planilhas = files.filter(function(f){ return /\.(xlsx|xls|csv)$/i.test(f.name||""); });
+  if(!planilhas.length)
+    return Promise.reject(new Error("Não achei planilha de protocolo (Excel/CSV) para gerar o consumo total. Confira o conteúdo do ZIP."));
+  var agg = {}, order = [], stats = [];
+  var chain = Promise.resolve();
+  planilhas.forEach(function(file, idx){
+    chain = chain.then(function(){
+      $("c-status").textContent = "Lendo protocolo " + (idx+1) + " de " + planilhas.length + "…";
+      return parseFile(file).then(function(raw){
+        var cands = raw.sheets.map(function(sh){
+          return { name:sh.name, date:protocolSheetDate(sh.rows),
+            novo:/novo/.test(normHeader(sh.name)), items:extractProtocolItems(sh.rows) };
+        }).filter(function(c){ return c.items.length; });
+        if(!cands.length){ stats.push([idx+1,"—",0,0]); return; }
+        cands.sort(function(a,b){
+          var da=a.date?a.date.getTime():0, db=b.date?b.date.getTime():0;
+          return da!==db ? da-db : (a.novo?1:0)-(b.novo?1:0);
+        });
+        var chosen = cands[cands.length-1];
+        var total = chosen.items.reduce(function(s,it){ return s+it.qty; },0);
+        stats.push([idx+1, chosen.date?chosen.date.toLocaleDateString("pt-BR"):"sem data", chosen.items.length, total]);
+        var seen = {};
+        chosen.items.forEach(function(it){
+          var key = it.code ? "COD:"+it.code+"|"+normHeader(it.freq)
+                            : normHeader(it.item)+"|"+normHeader(it.apres)+"|"+normHeader(it.freq);
+          if(!agg[key]){ agg[key]={code:it.code,item:it.item,apres:it.apres,freq:it.freq,qty:0,protocolos:0}; order.push(key); }
+          var a=agg[key];
+          if(it.item.length>a.item.length) a.item=it.item;
+          if(!a.apres) a.apres=it.apres;
+          a.qty+=it.qty;
+          if(!seen[key]){ a.protocolos++; seen[key]=true; }
+        });
+      }).catch(function(){ stats.push([idx+1,"não consegui ler",0,0]); });
+    });
+  });
+  return chain.then(function(){
+    var rows = order.map(function(k){ return agg[k]; })
+      .sort(function(a,b){ return b.qty-a.qty || a.item.localeCompare(b.item); });
+    if(!rows.length)
+      throw new Error("Não reconheci itens de protocolo nestas planilhas (procurei a coluna QUANTIDADE SOLICITADA). Confira se são prescrições de materiais/medicamentos.");
+    return ensureLib().then(function(XLSX){
+      var aoa = [["CONSUMO TOTAL — protocolos (agregado, sem identificação de paciente)"],
+        ["Gerado a partir de "+planilhas.length+" protocolo(s). Quantidade = QUANTIDADE SOLICITADA, somada por código do item + frequência. Aba mais recente de cada arquivo. Conferir antes de usar."],
+        [],
+        ["Código","Item (material/medicamento)","Apresentação","Frequência de entrega","Quantidade total solicitada","Nº de protocolos com o item"]]
+        .concat(rows.map(function(r){ return [r.code,r.item,r.apres,r.freq,r.qty,r.protocolos]; }));
+      var ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws["!cols"] = [{wch:14},{wch:58},{wch:18},{wch:22},{wch:24},{wch:24}];
+      ws["!merges"] = [{s:{r:0,c:0},e:{r:0,c:5}},{s:{r:1,c:0},e:{r:1,c:5}}];
+      var wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Consumo total");
+      var ws2 = XLSX.utils.aoa_to_sheet(
+        [["Conferência da leitura (sem identificação de paciente)"],
+         ["Arquivo nº","Data da prescrição (aba usada)","Linhas de item lidas","Soma das quantidades"]]
+        .concat(stats)
+        .concat([[],["Observações","Aba mais recente de cada arquivo foi usada para não duplicar prescrição antiga+nova. Itens sem código ou sem frequência ficam em linhas separadas — conferir."]]));
+      ws2["!cols"] = [{wch:14},{wch:34},{wch:22},{wch:24}];
+      XLSX.utils.book_append_sheet(wb, ws2, "Conferência");
+      var arr = XLSX.write(wb,{bookType:"xlsx",type:"array"});
+      var totalQty = rows.reduce(function(s,r){ return s+r.qty; },0);
+      return { blob:new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),
+        name:"consumo-total-protocolos.xlsx",
+        note:rows.length+" itens distintos, "+totalQty+" unidades somadas de "+planilhas.length+" protocolo(s) — só o total agregado, sem identificação de paciente.",
+        previewHtml:tablePreviewHtml([["Código","Item","Frequência","Qtd. total","Protocolos"]]
+          .concat(rows.slice(0,30).map(function(r){ return [r.code,r.item,r.freq,r.qty,r.protocolos]; }))) };
+    });
+  });
+}
 function convertZipBatch(zipFile, inner, target){
   var usedNames = {};
   function uniqueName(name){
@@ -4147,9 +4283,11 @@ function convertZipBatch(zipFile, inner, target){
 }
 function runConversion(fileArg, optArg){
   var file = fileArg || cState.file, opt = optArg || cState.option;
-  if(opt === "zip-pdf" || opt === "zip-word" || opt === "zip-pdf-unico"){
+  if(opt === "sheet-consumo") return generateConsumoTotal([file], base);
+  if(opt === "zip-pdf" || opt === "zip-word" || opt === "zip-pdf-unico" || opt === "zip-consumo"){
     if(!cState.zipInner || !cState.zipInner.length)
       return Promise.reject(new Error("Abra o ZIP de novo no passo 1 para converter tudo de uma vez."));
+    if(opt === "zip-consumo") return generateConsumoTotal(cState.zipInner, base);
     if(opt === "zip-pdf-unico") return convertZipToSinglePdf(file, cState.zipInner);
     return convertZipBatch(file, cState.zipInner, opt === "zip-pdf" ? "pdf" : "word");
   }
