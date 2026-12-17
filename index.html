@@ -3616,7 +3616,7 @@ $("btn-sample").addEventListener("click", function(){
    mailto preenchido ou copiar texto — quem envia é o
    e-mail do usuário, sem servidor e sem senha aqui.
    ============================================================ */
-var cState = { file:null, kind:null, option:null, converted:null, attachSource:null };
+var cState = { file:null, kind:null, option:null, converted:null, attachSource:null, zipInner:null };
 var libCache = {};
 function ensureNamedLib(key, src, globalName){
   if(window[globalName]) return Promise.resolve(window[globalName]);
@@ -3729,6 +3729,7 @@ function setConvertFile(file){
   cState.file = file;
   cState.kind = kindOfFile(file);
   cState.converted = null;
+  cState.zipInner = null;
   cState.attachSource = "original";
   $("c-result").className = "result-card";
   $("c-preview").className = "preview-box";
@@ -3759,12 +3760,27 @@ function setConvertFile(file){
         cShowMsg("Abri o ZIP e já escolhi o arquivo de dentro: " + inner[0].name + ". Agora é só escolher o que quer fazer com ele.", "info");
         return;
       }
-      cShowMsg("Achei " + inner.length + " arquivos dentro do ZIP. Toque no arquivo que você quer converter — ou deixe o ZIP inteiro como anexo do e-mail no passo 3.", "info");
-      $("c-options").innerHTML = '<div class="convert-options">' + inner.map(function(f, i){
+      cState.zipInner = inner;
+      cState.option = "zip-pdf";
+      $("c-btn-convert").disabled = false;
+      cShowMsg("Achei " + inner.length + " arquivos dentro do ZIP. Dá para converter o ZIP todo de uma vez (recomendado) ou tocar num arquivo só. Depois é só tocar em “Converter agora”.", "info");
+      $("c-options").innerHTML = '<div class="convert-options">'
+        + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf" aria-pressed="true"><span class="opt-title">⭐ Converter o ZIP todo para PDF <span class="opt-badge">tudo de uma vez</span></span><span class="opt-desc">Cada arquivo vira PDF (quem já é PDF continua PDF) e você baixa um ZIP novo com todos os PDFs dentro.</span></button>'
+        + '<button type="button" class="convert-opt" data-zip-batch="zip-word" aria-pressed="false"><span class="opt-title">Converter o ZIP todo para Word</span><span class="opt-desc">Cada arquivo vira um documento .docx editável e você baixa um ZIP novo com todos dentro.</span></button>'
+        + '</div><p class="panel-sub" style="margin:14px 0 8px">Ou, se quiser um arquivo só, toque nele:</p><div class="convert-options">' + inner.map(function(f, i){
         return '<button type="button" class="convert-opt" data-zip-index="'+i+'" aria-pressed="false">'
           + '<span class="opt-title">'+esc(f.name)+'</span>'
           + '<span class="opt-desc">'+esc(KIND_LABEL[kindOfFile(f)] || "Arquivo")+' · '+esc(fmtSize(f.size))+' — toque para abrir este arquivo</span></button>';
       }).join("") + '</div>';
+      Array.prototype.forEach.call($("c-options").querySelectorAll("[data-zip-batch]"), function(btn){
+        btn.addEventListener("click", function(){
+          cState.option = btn.getAttribute("data-zip-batch");
+          Array.prototype.forEach.call($("c-options").querySelectorAll("[data-zip-batch]"), function(b){
+            b.setAttribute("aria-pressed", b===btn ? "true" : "false");
+          });
+          $("c-status").textContent = "";
+        });
+      });
       Array.prototype.forEach.call($("c-options").querySelectorAll("[data-zip-index]"), function(btn){
         btn.addEventListener("click", function(){
           setConvertFile(inner[Number(btn.getAttribute("data-zip-index"))]);
@@ -4000,8 +4016,73 @@ function rowsToCsv(rows){
   return "\uFEFF" + lines.join("\r\n");
 }
 
-function runConversion(){
-  var file = cState.file, opt = cState.option;
+function defaultOptForKind(kind, target){
+  if(target === "pdf"){
+    if(kind === "docx") return "docx-pdf";
+    if(kind === "sheet") return "sheet-pdf";
+    if(kind === "text") return "text-pdf";
+    if(kind === "image") return "image-pdf";
+    return null; // pdf já é pdf; doc/desconhecido vai original
+  }
+  if(kind === "pdf") return "pdf-word";
+  if(kind === "sheet") return "sheet-word";
+  if(kind === "text") return "text-word";
+  if(kind === "image") return "image-word";
+  return null; // docx já é word; doc/desconhecido vai original
+}
+function convertZipBatch(zipFile, inner, target){
+  var usedNames = {};
+  function uniqueName(name){
+    if(!usedNames[name]){ usedNames[name] = 1; return name; }
+    var i = ++usedNames[name];
+    return baseName(name) + " (" + i + ")." + fileExt(name);
+  }
+  var results = [], report = [];
+  var chain = Promise.resolve();
+  inner.forEach(function(f, idx){
+    chain = chain.then(function(){
+      $("c-status").textContent = "Convertendo " + (idx+1) + " de " + inner.length + ": " + f.name;
+      var kind = kindOfFile(f);
+      var opt = defaultOptForKind(kind, target);
+      if(!opt){
+        var keepReason = (target === "pdf" && kind === "pdf") ? "já era PDF"
+          : (target === "word" && kind === "docx") ? "já era Word"
+          : "tipo não convertível aqui, foi o original";
+        results.push({ name: uniqueName(f.name), blob: f });
+        report.push(f.name + " — mantido (" + keepReason + ")");
+        return null;
+      }
+      return runConversion(f, opt).then(function(r){
+        results.push({ name: uniqueName(r.name), blob: r.blob });
+        report.push(f.name + " → " + r.name);
+      }).catch(function(){
+        results.push({ name: uniqueName(f.name), blob: f });
+        report.push(f.name + " — não consegui converter, foi o original");
+      });
+    });
+  });
+  return chain.then(function(){
+    return ensureJSZip().then(function(JSZip){
+      var zip = new JSZip();
+      results.forEach(function(r){ zip.file(r.name, r.blob); });
+      zip.file("LEIA-ME-conversao.txt",
+        "Conversão do ZIP todo para " + (target === "pdf" ? "PDF" : "Word") + "\r\n\r\n" + report.join("\r\n") + "\r\n");
+      return zip.generateAsync({ type:"blob" });
+    }).then(function(blob){
+      return { blob: blob,
+        name: baseName(zipFile.name) + "-convertido-" + target + ".zip",
+        note: inner.length + " arquivo(s) processado(s). Dentro do ZIP novo vão os convertidos e um LEIA-ME com o que aconteceu com cada um.",
+        previewHtml: textPreviewHtml(report.join("\n")) };
+    });
+  });
+}
+function runConversion(fileArg, optArg){
+  var file = fileArg || cState.file, opt = optArg || cState.option;
+  if(opt === "zip-pdf" || opt === "zip-word"){
+    if(!cState.zipInner || !cState.zipInner.length)
+      return Promise.reject(new Error("Abra o ZIP de novo no passo 1 para converter tudo de uma vez."));
+    return convertZipBatch(file, cState.zipInner, opt === "zip-pdf" ? "pdf" : "word");
+  }
   var base = baseName(file.name);
   switch(opt){
     case "pdf-word":
