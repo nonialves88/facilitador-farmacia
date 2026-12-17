@@ -795,7 +795,7 @@
       <button type="button" class="drop" id="drop-pedido" data-slot="pedido">
         <span class="slot-tag">Arquivo 3 · Pedido</span>
         <h3>Pedido de reposição</h3>
-        <p>A reposição que já foi montada, com a <strong>quantidade pedida</strong> de cada item.</p>
+        <p>A reposição que já foi montada, com a <strong>quantidade solicitada</strong> de cada item (coluna Qtd. solicitada).</p>
         <span class="hint" data-role="status">Clique ou arraste o arquivo aqui</span>
       </button>
     </div>
@@ -898,8 +898,8 @@
         <li><strong>Estoque</strong> = utilização livre do MB52, somando linhas duplicadas do mesmo material. Item que não está no MB52 entra com estoque 0.</li>
         <li>Consumo <strong>zero ou negativo</strong> (devolução/estorno) é descartado.</li>
         <li><strong>Necessidade</strong> = consumo de 15 dias − estoque (nunca abaixo de zero).</li>
-        <li><strong>Falta acrescentar</strong> = necessidade − quantidade já pedida (nunca abaixo de zero).</li>
-        <li><strong>Cobertura (dias)</strong> = estoque ÷ consumo × 15; com reposição, soma a quantidade pedida ao estoque.</li>
+        <li><strong>Falta acrescentar</strong> = necessidade − quantidade já solicitada (nunca abaixo de zero).</li>
+        <li><strong>Cobertura (dias)</strong> = estoque ÷ consumo × 15; com reposição, soma a quantidade solicitada ao estoque.</li>
       </ul>
     </div>
   </section>
@@ -1556,7 +1556,7 @@
 var SLOTS = {
   mb52:   { titulo:"MB52 (estoque)",        qtyField:"estoque", qtyLabel:"Estoque livre / utilização livre" },
   consumo:{ titulo:"Consumo de 15 dias",    qtyField:"consumo", qtyLabel:"Consumo / Totais Qt" },
-  pedido: { titulo:"Pedido de reposição",   qtyField:"pedido",  qtyLabel:"Quantidade pedida" }
+  pedido: { titulo:"Pedido de reposição",   qtyField:"pedido",  qtyLabel:"Quantidade solicitada (Qtd. solicitada)" }
 };
 var SLOT_KEYS = ["mb52","consumo","pedido"];
 
@@ -1583,10 +1583,10 @@ var SYNONYMS = {
     ["saidas",70],["totais",65],["total",55],["quantidade",40],["qtd",40]
   ],
   pedido: [
-    ["quantidade pedida",100],["qtd pedida",100],["qt pedida",95],
-    ["quantidade solicitada",95],["qtd solicitada",95],["quantidade reposicao",90],
-    ["qtd reposicao",90],["quantidade a repor",90],["repor",70],
-    ["quantidade",55],["qtd",55],["qtde",55],["qt",45]
+    ["qtd solicitada",100],["quantidade solicitada",100],["qt solicitada",98],["solicitada",90],
+    ["quantidade reposicao",85],["qtd reposicao",85],["quantidade a repor",85],["repor",70],
+    ["quantidade pedida",60],["qtd pedida",60],["qt pedida",55],
+    ["quantidade",50],["qtd",50],["qtde",50],["qt",45]
   ],
   /* --- módulo Faltas --- */
   transito: [
@@ -2125,7 +2125,7 @@ function analyze(){
   /* Pedido: soma duplicados */
   var pedido = {}, pedidoPresente = {};
   pedidoRows.forEach(function(r){
-    if(r.qty==null){ avisos.push("Pedido: item "+r.code+" sem quantidade pedida — tratado como 0."); r.qty=0; }
+    if(r.qty==null){ avisos.push("Pedido: item "+r.code+" sem quantidade solicitada — tratado como 0."); r.qty=0; }
     if(r.qty<0) avisos.push("Pedido: item "+r.code+" com quantidade negativa ("+fmt(r.qty)+") — tratada como 0 no cálculo.");
     pedido[r.key] = (pedido[r.key]||0) + Math.max(r.qty,0);
     pedidoPresente[r.key] = true;
@@ -2445,7 +2445,7 @@ $("btn-download").addEventListener("click", function(){
     resumo.push(["Estoque = utilização livre do MB52 somada por material (ausente no MB52 = 0)."]);
     resumo.push(["Consumo zero ou negativo (devolução/estorno) descartado."]);
     resumo.push(["Necessidade = MÁX(consumo 15 dias − estoque; 0). Falta Acrescentar = MÁX(necessidade − qtd no pedido; 0)."]);
-    resumo.push(["Cobertura (dias) = estoque ÷ consumo × 15; com reposição soma a qtd pedida ao estoque."]);
+    resumo.push(["Cobertura (dias) = estoque ÷ consumo × 15; com reposição soma a qtd. solicitada ao estoque."]);
     var wsResumo = XLSX.utils.aoa_to_sheet(resumo);
     styleSheet(XLSX, wsResumo, top, 12, [14,52,16,14,14,14,16,18,22,26]);
     var titleCell = wsResumo["A1"];
@@ -3519,7 +3519,7 @@ function sampleDatasets(){
     [100016,"ITEM SEM MOVIMENTO",0]
   ];
   var pedido = [
-    ["Código","Descrição","Quantidade pedida"],
+    ["Código","Descrição","Qtd. solicitada"],
     [100001,"DIPIRONA 500MG/ML SOL ORAL 20ML",100],
     [100003,"OMEPRAZOL 20MG CAPSULA",300],
     [100004,"SORO FISIOLOGICO 0,9% 500ML",700],
