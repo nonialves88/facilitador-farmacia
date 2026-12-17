@@ -799,7 +799,7 @@
         <span class="hint" data-role="status">Clique ou arraste o arquivo aqui</span>
       </button>
     </div>
-    <input type="file" id="file-input" class="sr-only" accept=".xlsx,.xls,.csv,.txt" multiple aria-hidden="true" tabindex="-1">
+    <input type="file" id="file-input" class="sr-only" accept=".xlsx,.xls,.csv,.txt,.zip" multiple aria-hidden="true" tabindex="-1">
 
     <div class="sample-row">
       <button type="button" class="btn btn-amber" id="btn-sample">Testar com dados de exemplo</button>
@@ -940,7 +940,7 @@
         <span class="hint" data-role="status">Clique ou arraste o arquivo aqui</span>
       </button>
     </div>
-    <input type="file" id="f-file-input" class="sr-only" accept=".xlsx,.xls,.csv,.txt,.pdf" multiple aria-hidden="true" tabindex="-1">
+    <input type="file" id="f-file-input" class="sr-only" accept=".xlsx,.xls,.csv,.txt,.pdf,.zip" multiple aria-hidden="true" tabindex="-1">
 
     <div class="rule-box">
       <strong>Regra do abatimento (confirmada pela equipe):</strong> o cruzamento é pelo
@@ -1089,7 +1089,7 @@
   <!-- CONVERTER PASSO 1 -->
   <section class="step" aria-labelledby="c-passo1">
     <div class="step-head"><span class="step-num" aria-hidden="true">1</span><h2 id="c-passo1">Escolha o arquivo</h2></div>
-    <p class="step-sub">Pode ser <strong>PDF, Word (.docx), Excel, CSV, texto ou foto (JPG/PNG)</strong>.
+    <p class="step-sub">Pode ser <strong>PDF, Word (.docx), Excel, CSV, texto, foto (JPG/PNG) ou ZIP</strong> (a ferramenta abre o ZIP e mostra os arquivos de dentro).
     O arquivo é convertido aqui no navegador e <strong>não é enviado para nenhum site</strong> —
     diferente daqueles conversores da internet que pedem para “subir” o documento.</p>
 
@@ -1101,7 +1101,7 @@
       <p>ou arraste o arquivo para este quadro</p>
       <span class="file-line" data-role="status">Nenhum arquivo escolhido ainda</span>
     </button>
-    <input type="file" id="c-file-input" class="sr-only" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg" aria-hidden="true" tabindex="-1">
+    <input type="file" id="c-file-input" class="sr-only" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.zip" aria-hidden="true" tabindex="-1">
 
     <div class="sample-row">
       <button type="button" class="btn btn-amber" id="c-btn-sample">Testar com um documento de exemplo</button>
@@ -1737,6 +1737,48 @@ function ensureLib(){
   return libPromise;
 }
 
+/* ================= ZIP: abrir e listar os arquivos de dentro ================= */
+var jszipPromise = null;
+function ensureJSZip(){
+  if(window.JSZip) return Promise.resolve(window.JSZip);
+  if(jszipPromise) return jszipPromise;
+  jszipPromise = loadScript("https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js")
+    .catch(function(){ return loadScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"); })
+    .then(function(){
+      if(!window.JSZip) throw new Error("jszip");
+      return window.JSZip;
+    })
+    .catch(function(err){ jszipPromise = null; throw err; });
+  return jszipPromise;
+}
+function isZipFile(file){ return /\.zip$/i.test((file && file.name) || ""); }
+function expandZipFile(file, depth){
+  depth = depth || 0;
+  if(!isZipFile(file) || depth > 2) return Promise.resolve([file]);
+  return ensureJSZip().then(function(JSZip){
+    return file.arrayBuffer().then(function(buf){ return JSZip.loadAsync(buf); });
+  }).then(function(zip){
+    var entries = Object.keys(zip.files).map(function(k){ return zip.files[k]; })
+      .filter(function(e){
+        var base = e.name.split("/").pop();
+        return !e.dir && base && base !== ".DS_Store" && e.name.indexOf("__MACOSX/") !== 0;
+      });
+    return Promise.all(entries.map(function(entry){
+      return entry.async("blob").then(function(blob){
+        var inner = new File([blob], entry.name.split("/").pop(), { type: blob.type || "" });
+        return expandZipFile(inner, depth + 1);
+      });
+    })).then(function(lists){
+      return lists.reduce(function(acc, l){ return acc.concat(l); }, []);
+    });
+  });
+}
+function expandZipFiles(files){
+  var list = Array.prototype.slice.call(files || []);
+  return Promise.all(list.map(function(f){ return expandZipFile(f, 0); }))
+    .then(function(lists){ return lists.reduce(function(acc, l){ return acc.concat(l); }, []); });
+}
+
 /* ================= Leitura de arquivos ================= */
 function parseCSVText(text){
   var lines = text.replace(/^\uFEFF/,"").split(/\r\n|\n|\r/).filter(function(l){ return l.trim()!==""; });
@@ -1921,8 +1963,17 @@ function updateDrop(slotKey){
 }
 function handleFiles(files, preferredSlot){
   hideMsg();
-  var list = Array.prototype.slice.call(files||[]);
-  if(!list.length) return;
+  var rawList = Array.prototype.slice.call(files||[]);
+  if(!rawList.length) return;
+  if(rawList.some(isZipFile)) showMsg("Abrindo o ZIP e separando os arquivos de dentro…", "info");
+  expandZipFiles(rawList).then(function(list){
+    if(!list.length){ showMsg("O ZIP veio vazio ou só com pastas. Confira o arquivo e tente de novo.", "error"); return; }
+    handleExpandedFiles(list, preferredSlot);
+  }).catch(function(){
+    showMsg("Não consegui abrir o ZIP. Confira se ele não está com senha ou danificado, ou extraia os arquivos e envie um por um.", "error");
+  });
+}
+function handleExpandedFiles(list, preferredSlot){
   var assignments = [];
   var usedSlots = {};
   list.forEach(function(file){
@@ -2595,8 +2646,17 @@ function updateFDrop(slotKey){
 }
 function handleFFiles(files, preferredSlot){
   fHideMsg();
-  var list = Array.prototype.slice.call(files||[]);
-  if(!list.length) return;
+  var rawList = Array.prototype.slice.call(files||[]);
+  if(!rawList.length) return;
+  if(rawList.some(isZipFile)) fShowMsg("Abrindo o ZIP e separando os arquivos de dentro…", "info");
+  expandZipFiles(rawList).then(function(list){
+    if(!list.length){ fShowMsg("O ZIP veio vazio ou só com pastas. Confira o arquivo e tente de novo.", "error"); return; }
+    handleFExpandedFiles(list, preferredSlot);
+  }).catch(function(){
+    fShowMsg("Não consegui abrir o ZIP. Confira se ele não está com senha ou danificado, ou extraia os arquivos e envie um por um.", "error");
+  });
+}
+function handleFExpandedFiles(list, preferredSlot){
   var planilhas = [];
   list.forEach(function(file){
     if(/\.pdf$/i.test(file.name||"")) handleDdePdf(file);
@@ -3594,11 +3654,12 @@ function kindOfFile(file){
   if(ext==="xlsx" || ext==="xls" || ext==="csv") return "sheet";
   if(ext==="txt") return "text";
   if(ext==="png" || ext==="jpg" || ext==="jpeg") return "image";
+  if(ext==="zip") return "zip";
   return "unknown";
 }
 var KIND_LABEL = {
   pdf:"PDF", docx:"Word (.docx)", doc:"Word antigo (.doc)", sheet:"Planilha",
-  text:"Texto", image:"Foto/imagem", unknown:"Arquivo"
+  text:"Texto", image:"Foto/imagem", zip:"ZIP (pasta compactada)", unknown:"Arquivo"
 };
 var CONVERT_OPTIONS = {
   pdf: [
@@ -3682,8 +3743,40 @@ function setConvertFile(file){
     $("c-options").innerHTML = '<div class="empty-box">Arquivo .doc antigo: salve como <strong>.docx</strong> no Word para converter, ou use o original como anexo do e-mail no passo 3.</div>';
     cState.option = null;
     $("c-btn-convert").disabled = true;
+  } else if(cState.kind==="zip"){
+    cState.option = null;
+    $("c-btn-convert").disabled = true;
+    $("c-options").innerHTML = '<div class="empty-box">Abrindo o ZIP para mostrar os arquivos de dentro…</div>';
+    expandZipFiles([file]).then(function(inner){
+      if(cState.file !== file) return;
+      if(!inner.length){
+        cShowMsg("O ZIP veio vazio ou só com pastas. Confira o arquivo e tente de novo.", "error");
+        $("c-options").innerHTML = '<div class="empty-box">ZIP vazio. Escolha outro arquivo no passo 1.</div>';
+        return;
+      }
+      if(inner.length === 1){
+        setConvertFile(inner[0]);
+        cShowMsg("Abri o ZIP e já escolhi o arquivo de dentro: " + inner[0].name + ". Agora é só escolher o que quer fazer com ele.", "info");
+        return;
+      }
+      cShowMsg("Achei " + inner.length + " arquivos dentro do ZIP. Toque no arquivo que você quer converter — ou deixe o ZIP inteiro como anexo do e-mail no passo 3.", "info");
+      $("c-options").innerHTML = '<div class="convert-options">' + inner.map(function(f, i){
+        return '<button type="button" class="convert-opt" data-zip-index="'+i+'" aria-pressed="false">'
+          + '<span class="opt-title">'+esc(f.name)+'</span>'
+          + '<span class="opt-desc">'+esc(KIND_LABEL[kindOfFile(f)] || "Arquivo")+' · '+esc(fmtSize(f.size))+' — toque para abrir este arquivo</span></button>';
+      }).join("") + '</div>';
+      Array.prototype.forEach.call($("c-options").querySelectorAll("[data-zip-index]"), function(btn){
+        btn.addEventListener("click", function(){
+          setConvertFile(inner[Number(btn.getAttribute("data-zip-index"))]);
+        });
+      });
+    }).catch(function(){
+      if(cState.file !== file) return;
+      cShowMsg("Não consegui abrir o ZIP. Confira se ele não está com senha ou danificado, ou extraia os arquivos e escolha um por um. Ele ainda pode ir como anexo no e-mail do passo 3.", "error");
+      $("c-options").innerHTML = '<div class="empty-box">Não deu para abrir o ZIP aqui — mas ele pode ser o anexo do e-mail no passo 3.</div>';
+    });
   } else if(cState.kind==="unknown"){
-    cShowMsg("Não reconheci este tipo de arquivo. Aceito PDF, Word (.docx), Excel, CSV, texto (.txt) e foto (JPG/PNG). Se for só para enviar, ele pode ir como anexo no e-mail do passo 3.", "error");
+    cShowMsg("Não reconheci este tipo de arquivo. Aceito PDF, Word (.docx), Excel, CSV, texto (.txt), foto (JPG/PNG) e ZIP. Se for só para enviar, ele pode ir como anexo no e-mail do passo 3.", "error");
     $("c-options").innerHTML = '<div class="empty-box">Sem conversão para este tipo — mas ele pode ser o anexo do e-mail no passo 3.</div>';
     cState.option = null;
     $("c-btn-convert").disabled = true;
