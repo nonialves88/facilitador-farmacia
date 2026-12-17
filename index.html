@@ -1089,7 +1089,7 @@
   <!-- CONVERTER PASSO 1 -->
   <section class="step" aria-labelledby="c-passo1">
     <div class="step-head"><span class="step-num" aria-hidden="true">1</span><h2 id="c-passo1">Escolha o arquivo</h2></div>
-    <p class="step-sub">Pode ser <strong>PDF, Word (.docx), Excel, CSV, texto, foto (JPG/PNG) ou ZIP</strong> (a ferramenta abre o ZIP e mostra os arquivos de dentro).
+    <p class="step-sub">Pode ser <strong>PDF, Word (.docx), Excel, CSV, texto, foto (JPG/PNG) ou ZIP</strong> (a ferramenta abre o ZIP e mostra os arquivos de dentro). <strong>Protocolos: pode escolher vários ZIPs de uma vez, um por semana/grupo.</strong>
     O arquivo é convertido aqui no navegador e <strong>não é enviado para nenhum site</strong> —
     diferente daqueles conversores da internet que pedem para “subir” o documento.</p>
 
@@ -1101,7 +1101,7 @@
       <p>ou arraste o arquivo para este quadro</p>
       <span class="file-line" data-role="status">Nenhum arquivo escolhido ainda</span>
     </button>
-    <input type="file" id="c-file-input" class="sr-only" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.zip" aria-hidden="true" tabindex="-1">
+    <input type="file" id="c-file-input" class="sr-only" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.zip" multiple aria-hidden="true" tabindex="-1">
 
     <div class="sample-row">
       <button type="button" class="btn btn-amber" id="c-btn-sample">Testar com um documento de exemplo</button>
@@ -3628,7 +3628,7 @@ $("btn-sample").addEventListener("click", function(){
    mailto preenchido ou copiar texto — quem envia é o
    e-mail do usuário, sem servidor e sem senha aqui.
    ============================================================ */
-var cState = { file:null, kind:null, option:null, converted:null, attachSource:null, zipInner:null };
+var cState = { file:null, kind:null, option:null, converted:null, attachSource:null, zipInner:null, zipGroups:null };
 var libCache = {};
 function ensureNamedLib(key, src, globalName){
   if(window[globalName]) return Promise.resolve(window[globalName]);
@@ -3744,6 +3744,7 @@ function setConvertFile(file){
   cState.kind = kindOfFile(file);
   cState.converted = null;
   cState.zipInner = null;
+  cState.zipGroups = null;
   cState.attachSource = "original";
   $("c-result").className = "result-card";
   $("c-preview").className = "preview-box";
@@ -3819,11 +3820,60 @@ function setConvertFile(file){
   }
   renderAttachLine();
 }
+function setConvertFiles(files){
+  cHideMsg();
+  var zips = files.filter(isZipFile);
+  if(zips.length && zips.length !== files.length){
+    cShowMsg("Misturou ZIP com arquivo solto. Para consumo por semana, escolha só os ZIPs (um por semana/grupo) ou só as planilhas dos protocolos.", "error");
+    return;
+  }
+  cState.file = { name: files.length + (zips.length ? " ZIPs (semanas/grupos)" : " planilhas de protocolo"),
+    size: files.reduce(function(s,f){ return s+(f.size||0); },0) };
+  cState.kind = "zip";
+  cState.converted = null;
+  cState.zipInner = null;
+  cState.zipGroups = null;
+  cState.attachSource = "original";
+  cState.option = null;
+  $("c-result").className = "result-card";
+  $("c-preview").className = "preview-box";
+  $("c-preview").innerHTML = "";
+  $("c-btn-convert").disabled = true;
+  var drop = $("c-drop");
+  drop.classList.add("loaded");
+  drop.querySelector('[data-role="status"]').textContent =
+    "✓ " + cState.file.name + " · " + fmtSize(cState.file.size) + " — toque para trocar";
+  $("c-options").innerHTML = '<div class="empty-box">Abrindo os arquivos…</div>';
+  var groupsPromise = zips.length
+    ? Promise.all(zips.map(function(z, i){
+        return expandZipFiles([z]).then(function(inner){
+          return { label:"Semana/grupo " + (i+1), files:inner };
+        });
+      }))
+    : Promise.resolve([{ label:"Protocolos selecionados", files:files }]);
+  groupsPromise.then(function(groups){
+    cState.zipGroups = groups;
+    cState.zipInner = groups.reduce(function(acc,g){ return acc.concat(g.files); }, []);
+    cState.option = "zip-consumo";
+    $("c-btn-convert").disabled = false;
+    cShowMsg(groups.length + " semana(s)/grupo(s) reconhecida(s), com "
+      + cState.zipInner.length + " arquivo(s) no total. Toque em “Converter agora” para gerar o consumo mensal total e o consumo por semana.", "info");
+    $("c-options").innerHTML = '<div class="convert-options">'
+      + '<button type="button" class="convert-opt" aria-pressed="true"><span class="opt-title">⭐ Consumo total MENSAL das semanas selecionadas <span class="opt-badge">recomendado</span></span><span class="opt-desc">Soma os protocolos das semanas escolhidas e gera planilha com total geral + aba “Por semana”. Sem identificação de paciente. Para 15 dias, escolha os ZIPs das próximas 2 semanas.</span></button>'
+      + '</div>';
+    renderAttachLine();
+  }).catch(function(){
+    cShowMsg("Não consegui abrir um dos ZIPs. Confira se nenhum está com senha ou danificado.", "error");
+    $("c-options").innerHTML = '<div class="empty-box">Erro ao abrir os ZIPs. Escolha os arquivos de novo no passo 1.</div>';
+  });
+}
 (function(){
   var drop = $("c-drop"), input = $("c-file-input");
   drop.addEventListener("click", function(){ input.click(); });
   input.addEventListener("change", function(e){
-    if(e.target.files && e.target.files[0]) setConvertFile(e.target.files[0]);
+    var files = e.target.files ? Array.prototype.slice.call(e.target.files) : [];
+    if(files.length > 1) setConvertFiles(files);
+    else if(files[0]) setConvertFile(files[0]);
     e.target.value = "";
   });
   ["dragenter","dragover"].forEach(function(ev){
@@ -3833,8 +3883,10 @@ function setConvertFile(file){
     drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove("dragover"); });
   });
   drop.addEventListener("drop", function(e){
-    var files = e.dataTransfer && e.dataTransfer.files;
-    if(files && files[0]) setConvertFile(files[0]);
+    var files = e.dataTransfer && e.dataTransfer.files
+      ? Array.prototype.slice.call(e.dataTransfer.files) : [];
+    if(files.length > 1) setConvertFiles(files);
+    else if(files[0]) setConvertFile(files[0]);
   });
 })();
 $("c-btn-sample").addEventListener("click", function(){
@@ -4235,6 +4287,118 @@ function generateConsumoTotal(files, baseLabel){
     });
   });
 }
+function aggregateProtocolFiles(files){
+  var planilhas = files.filter(function(f){ return /\.(xlsx|xls|csv)$/i.test(f.name||""); });
+  var agg = {}, order = [], stats = [];
+  var chain = Promise.resolve();
+  planilhas.forEach(function(file, idx){
+    chain = chain.then(function(){
+      return parseFile(file).then(function(raw){
+        var cands = raw.sheets.map(function(sh){
+          return { name:sh.name, date:protocolSheetDate(sh.rows),
+            novo:/novo/.test(normHeader(sh.name)), items:extractProtocolItems(sh.rows) };
+        }).filter(function(c){ return c.items.length; });
+        if(!cands.length){ stats.push([idx+1,"—",0,0]); return; }
+        cands.sort(function(a,b){
+          var da=a.date?a.date.getTime():0, db=b.date?b.date.getTime():0;
+          return da!==db ? da-db : (a.novo?1:0)-(b.novo?1:0);
+        });
+        var chosen = cands[cands.length-1];
+        stats.push([idx+1, chosen.date?chosen.date.toLocaleDateString("pt-BR"):"sem data",
+          chosen.items.length, chosen.items.reduce(function(s,it){ return s+it.qty; },0)]);
+        var seen = {};
+        chosen.items.forEach(function(it){
+          var key = it.code ? "COD:"+it.code+"|"+normHeader(it.freq)
+                            : normHeader(it.item)+"|"+normHeader(it.apres)+"|"+normHeader(it.freq);
+          if(!agg[key]){ agg[key]={code:it.code,item:it.item,apres:it.apres,freq:it.freq,qty:0,protocolos:0}; order.push(key); }
+          var a=agg[key];
+          if(it.item.length>a.item.length) a.item=it.item;
+          if(!a.apres) a.apres=it.apres;
+          a.qty+=it.qty;
+          if(!seen[key]){ a.protocolos++; seen[key]=true; }
+        });
+      }).catch(function(){ stats.push([idx+1,"não consegui ler",0,0]); });
+    });
+  });
+  return chain.then(function(){
+    return { rows:order.map(function(k){ return agg[k]; }), stats:stats, planilhas:planilhas.length };
+  });
+}
+function generateConsumoGroups(groups){
+  var perGroup = [], chain = Promise.resolve();
+  groups.forEach(function(g, gi){
+    chain = chain.then(function(){
+      $("c-status").textContent = "Lendo " + g.label + " (" + (gi+1) + " de " + groups.length + ")…";
+      return aggregateProtocolFiles(g.files).then(function(res){
+        perGroup.push({ label:g.label, rows:res.rows, stats:res.stats, planilhas:res.planilhas });
+      });
+    });
+  });
+  return chain.then(function(){
+    var totalAgg = {}, order = [];
+    perGroup.forEach(function(g, gi){
+      g.rows.forEach(function(r){
+        var key = r.code ? "COD:"+r.code+"|"+normHeader(r.freq)
+                         : normHeader(r.item)+"|"+normHeader(r.apres)+"|"+normHeader(r.freq);
+        if(!totalAgg[key]){
+          totalAgg[key]={code:r.code,item:r.item,apres:r.apres,freq:r.freq,qty:0,protocolos:0,
+            porSemana:groups.map(function(){ return 0; })};
+          order.push(key);
+        }
+        var a=totalAgg[key];
+        if(r.item.length>a.item.length) a.item=r.item;
+        if(!a.apres) a.apres=r.apres;
+        a.qty+=r.qty; a.protocolos+=r.protocolos; a.porSemana[gi]+=r.qty;
+      });
+    });
+    var rows = order.map(function(k){ return totalAgg[k]; })
+      .sort(function(a,b){ return b.qty-a.qty || a.item.localeCompare(b.item); });
+    if(!rows.length)
+      throw new Error("Não reconheci itens de protocolo nestes ZIPs (procurei a coluna QUANTIDADE SOLICITADA). Confira se são os ZIPs semanais de protocolos.");
+    return ensureLib().then(function(XLSX){
+      var totalProtocolos = perGroup.reduce(function(s,g){ return s+g.planilhas; },0);
+      var aoa = [["CONSUMO TOTAL MENSAL — protocolos (agregado, sem identificação de paciente)"],
+        ["Semanas/grupos incluídos: "+groups.map(function(g){ return g.label; }).join(", ")
+          +". Quantidade = QUANTIDADE SOLICITADA (mensal). Para 15 dias, inclua só os ZIPs das próximas 2 semanas. Conferir antes de usar."],
+        [],
+        ["Código","Item (material/medicamento)","Apresentação","Frequência de entrega","Quantidade total solicitada","Nº de protocolos com o item"]]
+        .concat(rows.map(function(r){ return [r.code,r.item,r.apres,r.freq,r.qty,r.protocolos]; }));
+      var ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws["!cols"] = [{wch:14},{wch:58},{wch:18},{wch:22},{wch:24},{wch:24}];
+      ws["!merges"] = [{s:{r:0,c:0},e:{r:0,c:5}},{s:{r:1,c:0},e:{r:1,c:5}}];
+      var wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Consumo total");
+      var semanaAoa = [["Código","Item","Frequência"]
+        .concat(groups.map(function(g){ return g.label; })).concat(["Total"])]
+        .concat(rows.map(function(r){
+          return [r.code,r.item,r.freq].concat(r.porSemana).concat([r.qty]);
+        }));
+      var wsS = XLSX.utils.aoa_to_sheet(semanaAoa);
+      wsS["!cols"] = [{wch:14},{wch:58},{wch:16}]
+        .concat(groups.map(function(){ return {wch:18}; })).concat([{wch:16}]);
+      XLSX.utils.book_append_sheet(wb, wsS, "Por semana");
+      var conf = [["Conferência da leitura (sem identificação de paciente)"],
+        ["Semana/grupo","Protocolos lidos","Linhas de item","Soma das quantidades"]];
+      perGroup.forEach(function(g){
+        conf.push([g.label, g.planilhas,
+          g.stats.reduce(function(s,x){ return s+x[2]; },0),
+          g.stats.reduce(function(s,x){ return s+x[3]; },0)]);
+      });
+      conf.push([],["Observações","Um ZIP por semana/grupo, na ordem escolhida. Aba mais recente de cada protocolo. Itens sem código ou sem frequência ficam em linhas separadas — conferir."]);
+      var ws2 = XLSX.utils.aoa_to_sheet(conf);
+      ws2["!cols"] = [{wch:22},{wch:18},{wch:18},{wch:24}];
+      XLSX.utils.book_append_sheet(wb, ws2, "Conferência");
+      var arr = XLSX.write(wb,{bookType:"xlsx",type:"array"});
+      var totalQty = rows.reduce(function(s,r){ return s+r.qty; },0);
+      return { blob:new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),
+        name:"consumo-total-mensal-protocolos.xlsx",
+        note:rows.length+" itens distintos, "+totalQty+" unidades de "+totalProtocolos
+          +" protocolo(s) em "+groups.length+" semana(s)/grupo(s), com aba “Por semana” — só total agregado, sem paciente.",
+        previewHtml:tablePreviewHtml([["Código","Item","Frequência","Qtd. total"]]
+          .concat(rows.slice(0,30).map(function(r){ return [r.code,r.item,r.freq,r.qty]; }))) };
+    });
+  });
+}
 function convertZipBatch(zipFile, inner, target){
   var usedNames = {};
   function uniqueName(name){
@@ -4287,7 +4451,10 @@ function runConversion(fileArg, optArg){
   if(opt === "zip-pdf" || opt === "zip-word" || opt === "zip-pdf-unico" || opt === "zip-consumo"){
     if(!cState.zipInner || !cState.zipInner.length)
       return Promise.reject(new Error("Abra o ZIP de novo no passo 1 para converter tudo de uma vez."));
-    if(opt === "zip-consumo") return generateConsumoTotal(cState.zipInner, base);
+    if(opt === "zip-consumo"){
+      if(cState.zipGroups && cState.zipGroups.length) return generateConsumoGroups(cState.zipGroups);
+      return generateConsumoTotal(cState.zipInner, base);
+    }
     if(opt === "zip-pdf-unico") return convertZipToSinglePdf(file, cState.zipInner);
     return convertZipBatch(file, cState.zipInner, opt === "zip-pdf" ? "pdf" : "word");
   }
