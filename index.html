@@ -3766,6 +3766,7 @@ function setConvertFile(file){
       cShowMsg("Achei " + inner.length + " arquivos dentro do ZIP. Dá para converter o ZIP todo de uma vez (recomendado) ou tocar num arquivo só. Depois é só tocar em “Converter agora”.", "info");
       $("c-options").innerHTML = '<div class="convert-options">'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf" aria-pressed="true"><span class="opt-title">⭐ Converter o ZIP todo para PDF <span class="opt-badge">tudo de uma vez</span></span><span class="opt-desc">Cada arquivo vira PDF (quem já é PDF continua PDF) e você baixa um ZIP novo com todos os PDFs dentro.</span></button>'
+        + '<button type="button" class="convert-opt" data-zip-batch="zip-pdf-unico" aria-pressed="false"><span class="opt-title">Juntar o ZIP todo num PDF único</span><span class="opt-desc">Todos os arquivos viram um PDF só, um atrás do outro — bom para conferir protocolos e montar planilha de consumo.</span></button>'
         + '<button type="button" class="convert-opt" data-zip-batch="zip-word" aria-pressed="false"><span class="opt-title">Converter o ZIP todo para Word</span><span class="opt-desc">Cada arquivo vira um documento .docx editável e você baixa um ZIP novo com todos dentro.</span></button>'
         + '</div><p class="panel-sub" style="margin:14px 0 8px">Ou, se quiser um arquivo só, toque nele:</p><div class="convert-options">' + inner.map(function(f, i){
         return '<button type="button" class="convert-opt" data-zip-index="'+i+'" aria-pressed="false">'
@@ -4030,6 +4031,62 @@ function defaultOptForKind(kind, target){
   if(kind === "image") return "image-word";
   return null; // docx já é word; doc/desconhecido vai original
 }
+var pdfLibPromise = null;
+function ensurePdfLib(){
+  if(window.PDFLib) return Promise.resolve(window.PDFLib);
+  if(pdfLibPromise) return pdfLibPromise;
+  pdfLibPromise = loadScript("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js")
+    .catch(function(){ return loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"); })
+    .then(function(){
+      if(!window.PDFLib) throw new Error("pdflib");
+      return window.PDFLib;
+    })
+    .catch(function(err){ pdfLibPromise = null; throw err; });
+  return pdfLibPromise;
+}
+function convertZipToSinglePdf(zipFile, inner){
+  var pdfBlobs = [], report = [];
+  var chain = Promise.resolve();
+  inner.forEach(function(f, idx){
+    chain = chain.then(function(){
+      $("c-status").textContent = "Convertendo " + (idx+1) + " de " + inner.length + ": " + f.name;
+      var kind = kindOfFile(f);
+      if(kind === "pdf"){ pdfBlobs.push(f); report.push(f.name + " — já era PDF, entrou"); return null; }
+      var opt = defaultOptForKind(kind, "pdf");
+      if(!opt){ report.push(f.name + " — tipo não convertível, ficou fora do PDF único"); return null; }
+      return runConversion(f, opt).then(function(r){
+        pdfBlobs.push(r.blob); report.push(f.name + " → PDF, entrou");
+      }).catch(function(){
+        report.push(f.name + " — não consegui converter, ficou fora do PDF único");
+      });
+    });
+  });
+  return chain.then(function(){
+    if(!pdfBlobs.length) throw new Error("Nenhum arquivo do ZIP pôde virar PDF. Confira os tipos de arquivo dentro dele.");
+    return ensurePdfLib().then(function(PDFLib){
+      return PDFLib.PDFDocument.create().then(function(merged){
+        var mchain = Promise.resolve();
+        pdfBlobs.forEach(function(blob){
+          mchain = mchain.then(function(){
+            return blob.arrayBuffer().then(function(buf){
+              return PDFLib.PDFDocument.load(buf, { ignoreEncryption:true });
+            }).then(function(doc){
+              return merged.copyPages(doc, doc.getPageIndices());
+            }).then(function(pages){
+              pages.forEach(function(pg){ merged.addPage(pg); });
+            }).catch(function(){ report.push("Um PDF não pôde ser juntado (pode estar protegido por senha)."); });
+          });
+        });
+        return mchain.then(function(){ return merged.save(); });
+      });
+    }).then(function(bytes){
+      return { blob: new Blob([bytes], { type:"application/pdf" }),
+        name: baseName(zipFile.name) + "-todos.pdf",
+        note: pdfBlobs.length + " arquivo(s) juntado(s) num PDF único. Confira a prévia antes de usar.",
+        previewHtml: textPreviewHtml(report.join("\n")) };
+    });
+  });
+}
 function convertZipBatch(zipFile, inner, target){
   var usedNames = {};
   function uniqueName(name){
@@ -4078,9 +4135,10 @@ function convertZipBatch(zipFile, inner, target){
 }
 function runConversion(fileArg, optArg){
   var file = fileArg || cState.file, opt = optArg || cState.option;
-  if(opt === "zip-pdf" || opt === "zip-word"){
+  if(opt === "zip-pdf" || opt === "zip-word" || opt === "zip-pdf-unico"){
     if(!cState.zipInner || !cState.zipInner.length)
       return Promise.reject(new Error("Abra o ZIP de novo no passo 1 para converter tudo de uma vez."));
+    if(opt === "zip-pdf-unico") return convertZipToSinglePdf(file, cState.zipInner);
     return convertZipBatch(file, cState.zipInner, opt === "zip-pdf" ? "pdf" : "word");
   }
   var base = baseName(file.name);
