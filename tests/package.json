@@ -1,0 +1,12 @@
+{
+  "name": "facilitador-farmacia-regression",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test security.test.cjs",
+    "test:browser": "node browser-smoke.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

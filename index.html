@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-SYOBGNyTWOJODvIGQeUAeQVFPxdYCBdBbYRrUPZaBB8=' 'sha256-lsda86euumdnTSftGIa1mW7Rcam68dO9umFto/z35Qk=' https://cdn.sheetjs.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'" />
 <link rel="icon" href="data:," />
 <title>Facilitador da Farmácia — PharmaLab Pro</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1715,22 +1716,45 @@ function showMsg(text, type){
 }
 function hideMsg(){ $("global-msg").className = "msg"; }
 
-/* ================= Biblioteca de planilha (CDN, com reserva) ================= */
+/* ================= Bibliotecas fixadas e verificadas por integridade ================= */
+/* SHA-384 dos arquivos exatos; atualizar URL e digest juntos após revisão.
+   Nenhum fallback para versões antigas ou recurso sem integridade. */
+var SCRIPT_INTEGRITY = Object.freeze({
+  "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js": "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG",
+  "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js": "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG",
+  "https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js": "sha384-/cXAMbzovUIKbBERjPmR3SnPTh8siWr5lsvFYj1Uq4XP0yaJUZJmsh0YXyGv5P0y",
+  "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js": "sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc",
+  "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js": "sha384-4xaIisuLEy2lo2HkB2C4rEf7v8jbTb2kuogX6TkuEt9feTWKBSFSOzsqNNbV+sKh",
+  "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js": "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk",
+  "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js": "sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI",
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js": "sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI",
+  "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js": "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT",
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.min.mjs": "sha384-6MTG6VynDVMfHzijur0VKc9BdrA6HaXHZd+pK6iGWh2acDj3CibR0CRwHizMoy1N",
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.worker.min.mjs": "sha384-/+r9qqXFj/8aZJ0d2yiuf6sqAR9T1UyN6NdZoI8cMvzccicdUNx62wDS8JsPedce"
+});
 var libPromise = null;
-function loadScript(src){
+function loadScript(src, type){
   return new Promise(function(resolve,reject){
+    if(!Object.prototype.hasOwnProperty.call(SCRIPT_INTEGRITY, src)){
+      reject(new Error("Biblioteca sem integridade aprovada")); return;
+    }
     var s = document.createElement("script");
-    s.src = src; s.onload = resolve; s.onerror = reject;
+    if(type) s.type = type;
+    s.integrity = SCRIPT_INTEGRITY[src];
+    s.crossOrigin = "anonymous";
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = function(){ s.remove(); reject(new Error("Falha ao carregar biblioteca verificada")); };
     document.head.appendChild(s);
   });
 }
 function ensureLib(){
-  if(window.XLSX) return Promise.resolve(window.XLSX);
+  // O bundle xlsx-js-style antigo incorpora o parser vulnerável; não é fallback.
+  if(window.XLSX && window.XLSX.version === "0.20.3") return Promise.resolve(window.XLSX);
   if(libPromise) return libPromise;
-  libPromise = loadScript("https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js")
-    .catch(function(){ return loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"); })
+  libPromise = loadScript("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js")
     .then(function(){
-      if(!window.XLSX) throw new Error("lib");
+      if(!window.XLSX || window.XLSX.version !== "0.20.3") throw new Error("Versão de planilha inválida");
       return window.XLSX;
     })
     .catch(function(err){ libPromise = null; throw err; });
@@ -1751,6 +1775,113 @@ function ensureJSZip(){
     .catch(function(err){ jszipPromise = null; throw err; });
   return jszipPromise;
 }
+/* A edição Community do SheetJS não reproduz as cores do xlsx-js-style.
+   Aplicar somente os estilos gerados pelo próprio app ao OOXML recém-exportado,
+   sem usar o parser legado. Preservar tipos, fórmulas, formatos numéricos e filtros. */
+async function writeStyledWorkbook(XLSX, wb){
+  var JSZip = await ensureJSZip();
+  var zip = await JSZip.loadAsync(XLSX.write(wb, {bookType:"xlsx", type:"array"}));
+  var ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  var parser = new DOMParser(), serializer = new XMLSerializer();
+  function parseXml(text){
+    var doc = parser.parseFromString(text, "application/xml");
+    if(doc.getElementsByTagName("parsererror").length) throw new Error("XML de exportação inválido");
+    return doc;
+  }
+  function node(doc, name, attrs){
+    var el = doc.createElementNS(ns, name);
+    Object.keys(attrs||{}).forEach(function(k){ el.setAttribute(k, String(attrs[k])); });
+    return el;
+  }
+  function children(el, name){
+    return Array.from(el.childNodes).filter(function(x){ return x.nodeType===1 && x.localName===name; });
+  }
+  function first(el, name){ return children(el,name)[0]; }
+  function appendIndexed(parent, el, name){
+    var index = children(parent,name).length;
+    parent.appendChild(el); parent.setAttribute("count",index+1);
+    return index;
+  }
+  function rgb(color){
+    if(!color || typeof color.rgb!=="string" || !/^[0-9A-Fa-f]{6,8}$/.test(color.rgb)) return null;
+    return color.rgb.length===6 ? "FF"+color.rgb : color.rgb;
+  }
+  var stylesFile = zip.file("xl/styles.xml");
+  if(!stylesFile) throw new Error("Estilos da planilha não encontrados");
+  var styles = parseXml(await stylesFile.async("string"));
+  var root = styles.documentElement;
+  var fonts = first(root,"fonts"), fills = first(root,"fills"), xfs = first(root,"cellXfs");
+  if(!fonts || !fills || !xfs) throw new Error("Estrutura de estilos inválida");
+  var cache = new Map();
+  function styleIndex(baseId, style){
+    var key = baseId + ":" + JSON.stringify(style);
+    if(cache.has(key)) return cache.get(key);
+    var base = children(xfs,"xf")[baseId];
+    if(!base) throw new Error("Estilo base inválido");
+    var xf = base.cloneNode(true);
+    if(style.font && Object.keys(style.font).length){
+      var fontBase = children(fonts,"font")[Number(xf.getAttribute("fontId")||0)];
+      if(!fontBase) throw new Error("Fonte base inválida");
+      var font = fontBase.cloneNode(true);
+      function fontProp(name,attrs){
+        var existing = first(font,name);
+        if(existing) font.removeChild(existing);
+        font.appendChild(node(styles,name,attrs));
+      }
+      if(style.font.bold) fontProp("b",{});
+      if(style.font.sz) fontProp("sz",{val:style.font.sz});
+      if(rgb(style.font.color)) fontProp("color",{rgb:rgb(style.font.color)});
+      xf.setAttribute("fontId",appendIndexed(fonts,font,"font"));
+      xf.setAttribute("applyFont","1");
+    }
+    if(style.fill && rgb(style.fill.fgColor)){
+      var fill = node(styles,"fill");
+      var pattern = node(styles,"patternFill",{patternType:"solid"});
+      pattern.appendChild(node(styles,"fgColor",{rgb:rgb(style.fill.fgColor)}));
+      pattern.appendChild(node(styles,"bgColor",{indexed:64}));
+      fill.appendChild(pattern);
+      xf.setAttribute("fillId",appendIndexed(fills,fill,"fill"));
+      xf.setAttribute("applyFill","1");
+    }
+    if(style.alignment){
+      var attrs = {};
+      ["horizontal","vertical"].forEach(function(k){ if(style.alignment[k]) attrs[k]=style.alignment[k]; });
+      if(style.alignment.wrapText) attrs.wrapText="1";
+      var alignment = first(xf,"alignment");
+      if(alignment) xf.removeChild(alignment);
+      xf.appendChild(node(styles,"alignment",attrs));
+      xf.setAttribute("applyAlignment","1");
+    }
+    var id = appendIndexed(xfs,xf,"xf"); cache.set(key,id); return id;
+  }
+  for(var i=0;i<wb.SheetNames.length;i++){
+    var ws = wb.Sheets[wb.SheetNames[i]];
+    var path = "xl/worksheets/sheet"+(i+1)+".xml";
+    var file = zip.file(path);
+    if(!file) throw new Error("Aba de exportação não encontrada");
+    var sheet = parseXml(await file.async("string"));
+    Array.from(sheet.getElementsByTagNameNS(ns,"c")).forEach(function(el){
+      var cell = ws[el.getAttribute("r")];
+      if(cell && cell.s) el.setAttribute("s",styleIndex(Number(el.getAttribute("s")||0),cell.s));
+    });
+    if(ws["!freeze"]){
+      var views = first(sheet.documentElement,"sheetViews");
+      var view = views && first(views,"sheetView");
+      if(view && !first(view,"pane")){
+        var x=ws["!freeze"].xSplit||0, y=ws["!freeze"].ySplit||0;
+        if(x||y){
+          var pane = node(sheet,"pane",{xSplit:x,ySplit:y,topLeftCell:XLSX.utils.encode_cell({r:y,c:x}),
+            activePane:x?(y?"bottomRight":"topRight"):"bottomLeft",state:"frozen"});
+          view.insertBefore(pane,view.firstChild);
+        }
+      }
+    }
+    zip.file(path,serializer.serializeToString(sheet));
+  }
+  zip.file("xl/styles.xml",serializer.serializeToString(styles));
+  return zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+
 function isZipFile(file){ return /\.zip$/i.test((file && file.name) || ""); }
 function expandZipFile(file, depth){
   depth = depth || 0;
@@ -2544,7 +2675,10 @@ $("btn-download").addEventListener("click", function(){
 
     var d = res.data;
     var stamp = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-    XLSX.writeFile(wb, (isSample?"reposicao-exemplo-":"reposicao-")+stamp+".xlsx");
+    return writeStyledWorkbook(XLSX, wb).then(function(blob){
+      downloadBlob(blob, (isSample?"reposicao-exemplo-":"reposicao-")+stamp+".xlsx");
+    });
+  }).then(function(){
     btn.disabled = false;
     btn.textContent = "Baixar resultado (.xlsx)";
   }).catch(function(){
@@ -2876,29 +3010,56 @@ function updateDdeTextStatus(){
 }
 $("f-dde-texto").addEventListener("input", updateDdeTextStatus);
 
-var pdfLibPromise = null;
-function ensurePdfLib(){
-  if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-  if(pdfLibPromise) return pdfLibPromise;
-  pdfLibPromise = loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js")
-    .then(function(){
-      if(!window.pdfjsLib) throw new Error("pdf-lib");
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      return window.pdfjsLib;
-    })
-    .catch(function(err){ pdfLibPromise = null; throw err; });
-  return pdfLibPromise;
+/* PDF.js (leitura) e PDF-Lib (montagem) têm loaders independentes.
+   PDF.js moderno usa módulo ES; a versão do worker deve ser exatamente a mesma.
+   Worker não aceita atributo SRI, então verificamos os bytes antes de criar
+   uma URL blob local. Falha de rede/hash não cai em um worker não verificado. */
+var pdfReaderPromise = null;
+var pdfWorkerObjectUrl = null;
+var PDFJS_VERSION = "6.5.438";
+var PDFJS_MODULE_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.min.mjs";
+var PDFJS_WORKER_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/pdf.worker.min.mjs";
+async function loadVerifiedPdfWorker(){
+  if(pdfWorkerObjectUrl) return pdfWorkerObjectUrl;
+  if(!window.crypto || !window.crypto.subtle)
+    throw new Error("Leitura PDF requer contexto seguro (HTTPS ou localhost).");
+  var response = await fetch(PDFJS_WORKER_URL, {credentials:"omit", integrity:SCRIPT_INTEGRITY[PDFJS_WORKER_URL]});
+  if(!response.ok) throw new Error("Não foi possível baixar o worker PDF.");
+  var bytes = await response.arrayBuffer();
+  var digest = new Uint8Array(await window.crypto.subtle.digest("SHA-384", bytes));
+  var integrity = "sha384-" + btoa(String.fromCharCode.apply(null,digest));
+  if(integrity !== SCRIPT_INTEGRITY[PDFJS_WORKER_URL]) throw new Error("Integridade do worker PDF inválida.");
+  pdfWorkerObjectUrl = URL.createObjectURL(new Blob([bytes], {type:"text/javascript"}));
+  return pdfWorkerObjectUrl;
+}
+function ensurePdfReader(){
+  if(pdfReaderPromise) return pdfReaderPromise;
+  pdfReaderPromise = loadScript(PDFJS_MODULE_URL, "module").then(function(){
+    if(!window.pdfjsLib || window.pdfjsLib.version !== PDFJS_VERSION)
+      throw new Error("Versão de PDF.js inválida.");
+    return loadVerifiedPdfWorker();
+  }).then(function(workerUrl){
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+    return window.pdfjsLib;
+  }).catch(function(err){ pdfReaderPromise = null; throw err; });
+  return pdfReaderPromise;
+}
+function withPdfDocument(file, read){
+  return ensurePdfReader().then(function(pdfjsLib){
+    return file.arrayBuffer().then(function(buf){
+      var task = pdfjsLib.getDocument({
+        data:new Uint8Array(buf), isEvalSupported:false, enableScripting:false, useWasm:false
+      });
+      return task.promise.then(read).finally(function(){ return task.destroy(); });
+    });
+  });
 }
 function handleDdePdf(file){
   var status = $("f-dde-pdf-status");
   var btn = $("f-dde-pdf-btn");
   btn.disabled = true;
   status.textContent = "Lendo o PDF \""+file.name+"\" aqui no navegador…";
-  ensurePdfLib().then(function(pdfjsLib){
-    return file.arrayBuffer().then(function(buf){
-      return pdfjsLib.getDocument({ data:new Uint8Array(buf) }).promise;
-    }).then(function(pdf){
+  withPdfDocument(file, function(pdf){
       var pageTexts = [];
       var chain = Promise.resolve();
       for(var p=1; p<=pdf.numPages; p++){
@@ -2923,7 +3084,6 @@ function handleDdePdf(file){
         })(p);
       }
       return chain.then(function(){ return pageTexts.join("\n"); });
-    });
   }).then(function(text){
     var parsed = parseDDEPairs(text);
     btn.disabled = false;
@@ -3490,7 +3650,10 @@ $("f-btn-download").addEventListener("click", function(){
 
     var d = res.data;
     var stamp = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
-    XLSX.writeFile(wb, (fIsSample?"faltas-exemplo-":"faltas-")+stamp+".xlsx");
+    return writeStyledWorkbook(XLSX, wb).then(function(blob){
+      downloadBlob(blob, (fIsSample?"faltas-exemplo-":"faltas-")+stamp+".xlsx");
+    });
+  }).then(function(){
     btn.disabled = false;
     btn.textContent = "Baixar FALTAS (.xlsx)";
   }).catch(function(){
@@ -3942,10 +4105,7 @@ function tablePreviewHtml(rows, limit){
   return html;
 }
 function extractPdfPages(file){
-  return ensurePdfLib().then(function(pdfjsLib){
-    return file.arrayBuffer().then(function(buf){
-      return pdfjsLib.getDocument({ data:new Uint8Array(buf) }).promise;
-    }).then(function(pdf){
+  return withPdfDocument(file, function(pdf){
       var pages = [];
       var chain = Promise.resolve();
       for(var p=1; p<=pdf.numPages; p++){
@@ -3970,7 +4130,6 @@ function extractPdfPages(file){
         })(p);
       }
       return chain.then(function(){ return pages; });
-    });
   });
 }
 function scannedPdfError(){
@@ -4109,18 +4268,18 @@ function defaultOptForKind(kind, target){
   if(kind === "image") return "image-word";
   return null; // docx já é word; doc/desconhecido vai original
 }
-var pdfLibPromise = null;
-function ensurePdfLib(){
+var pdfComposerPromise = null;
+function ensurePdfComposer(){
   if(window.PDFLib) return Promise.resolve(window.PDFLib);
-  if(pdfLibPromise) return pdfLibPromise;
-  pdfLibPromise = loadScript("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js")
+  if(pdfComposerPromise) return pdfComposerPromise;
+  pdfComposerPromise = loadScript("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js")
     .catch(function(){ return loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"); })
     .then(function(){
       if(!window.PDFLib) throw new Error("pdflib");
       return window.PDFLib;
     })
-    .catch(function(err){ pdfLibPromise = null; throw err; });
-  return pdfLibPromise;
+    .catch(function(err){ pdfComposerPromise = null; throw err; });
+  return pdfComposerPromise;
 }
 function convertZipToSinglePdf(zipFile, inner){
   var pdfBlobs = [], report = [];
@@ -4141,7 +4300,7 @@ function convertZipToSinglePdf(zipFile, inner){
   });
   return chain.then(function(){
     if(!pdfBlobs.length) throw new Error("Nenhum arquivo do ZIP pôde virar PDF. Confira os tipos de arquivo dentro dele.");
-    return ensurePdfLib().then(function(PDFLib){
+    return ensurePdfComposer().then(function(PDFLib){
       return PDFLib.PDFDocument.create().then(function(merged){
         var mchain = Promise.resolve();
         pdfBlobs.forEach(function(blob){
